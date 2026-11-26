@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MD Tab Editor</title>
+<link rel="stylesheet" href="styles.css">
+<script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+<script src="https://unpkg.com/turndown/dist/turndown.js"></script>
+</head>
+<body>
+  <header>
+    <h1 class="app-title">MD Tab Editor</h1>
+    <div class="file-actions">
+      <input type="file" id="fileInput" accept=".md,.markdown,text/markdown" hidden>
+      <button id="openBtn">Open .md</button>
+      <button id="newBtn">New</button>
+      <button id="saveBtn">Save .md</button>
+    </div>
+  </header>
+
+  <div class="tab-bar" id="tabBar"></div>
+
+  <div class="toolbar" id="toolbar">
+    <button data-cmd="bold" title="Bold"><b>B</b></button>
+    <button data-cmd="italic" title="Italic"><i>I</i></button>
+    <button data-cmd="strikeThrough" title="Strikethrough"><s>S</s></button>
+    <span class="sep"></span>
+    <button data-block="H1" title="Heading 1">H1</button>
+    <button data-block="H2" title="Heading 2">H2</button>
+    <button data-block="H3" title="Heading 3">H3</button>
+    <span class="sep"></span>
+    <button data-cmd="insertUnorderedList" title="Bullet list">&bull; List</button>
+    <button data-cmd="insertOrderedList" title="Numbered list">1. List</button>
+    <button data-block="BLOCKQUOTE" title="Blockquote">&ldquo; Quote</button>
+    <button data-cmd="formatCode" title="Inline code">&lt;/&gt;</button>
+    <button data-cmd="insertLink" title="Link">Link</button>
+    <button data-cmd="insertHR" title="Horizontal rule">&mdash;</button>
+    <span class="sep"></span>
+    <button id="modeToggle" title="Switch between formatted and text view">View: Formatted</button>
+  </div>
+
+  <main id="editorArea">
+    <p class="empty-state" id="emptyState">Open a markdown file or click &ldquo;New&rdquo; to start.</p>
+  </main>
+
+<script src="app.js"></script>
+</body>
+</html>

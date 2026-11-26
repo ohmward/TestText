@@ -6,6 +6,7 @@
 let tabs = []; // { id, title, content, mode: 'formatted' | 'text' }
 let activeTabId = null;
 let currentFileName = null;
+let currentFileHandle = null; // FileSystemFileHandle, when available — lets Save write back in place
 
 const turndownService = new TurndownService({
   headingStyle: 'atx',
@@ -181,14 +182,54 @@ function openFile(file) {
     tabs = splitIntoTabs(e.target.result);
     activeTabId = tabs[0].id;
     currentFileName = file.name;
+    currentFileHandle = null; // plain <input> gives a File, not a writable handle
     render();
   };
   reader.readAsText(file);
 }
 
-function saveFile() {
+async function openFileHandle(handle) {
+  const file = await handle.getFile();
+  tabs = splitIntoTabs(await file.text());
+  activeTabId = tabs[0].id;
+  currentFileName = file.name;
+  currentFileHandle = handle;
+  render();
+}
+
+async function pickAndOpenFile() {
+  if (window.showOpenFilePicker) {
+    try {
+      const [handle] = await window.showOpenFilePicker({
+        types: [{ description: 'Markdown', accept: { 'text/markdown': ['.md', '.markdown'] } }],
+      });
+      await openFileHandle(handle);
+      return;
+    } catch (err) {
+      if (err && err.name === 'AbortError') return; // user cancelled the picker
+      // otherwise fall through to the plain file input below
+    }
+  }
+  document.getElementById('fileInput').click();
+}
+
+async function saveFile() {
   commitEditorToModel();
   const combined = tabs.map((t) => t.content.replace(/\n+$/, '')).join('\n\n') + '\n';
+
+  // If we have a writable handle (opened via the file picker or launched
+  // directly from a .md file), save back to that same file in place.
+  if (currentFileHandle && currentFileHandle.createWritable) {
+    try {
+      const writable = await currentFileHandle.createWritable();
+      await writable.write(combined);
+      await writable.close();
+      return;
+    } catch (err) {
+      // permission revoked / handle stale — fall back to a download below
+    }
+  }
+
   const blob = new Blob([combined], { type: 'text/markdown' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -233,12 +274,27 @@ document.getElementById('toolbar').addEventListener('click', (e) => {
 });
 
 document.getElementById('modeToggle').addEventListener('click', toggleMode);
-document.getElementById('openBtn').addEventListener('click', () => document.getElementById('fileInput').click());
+document.getElementById('openBtn').addEventListener('click', pickAndOpenFile);
 document.getElementById('fileInput').addEventListener('change', (e) => {
   if (e.target.files[0]) openFile(e.target.files[0]);
 });
 document.getElementById('newBtn').addEventListener('click', newDocument);
 document.getElementById('saveBtn').addEventListener('click', saveFile);
+
+// --- Launching directly from a .md file (installed PWA file handler) ---
+
+if ('launchQueue' in window) {
+  window.launchQueue.setConsumer(async (launchParams) => {
+    if (!launchParams.files || !launchParams.files.length) return;
+    await openFileHandle(launchParams.files[0]);
+  });
+}
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  });
+}
 
 // --- Init --------------------------------------------------------------
 

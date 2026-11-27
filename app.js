@@ -3,16 +3,44 @@
 // lets you edit each tab as raw text or as a formatted (contentEditable) view,
 // and saves the whole document back down as a single .md file.
 
-let tabs = []; // { id, title, content, mode: 'formatted' | 'text' }
+let tabs = []; // { id, title, content, mode: 'formatted' | 'text', dirty }
 let activeTabId = null;
 let currentFileName = null;
 let currentFileHandle = null; // FileSystemFileHandle, when available — lets Save write back in place
+let frontMatter = ''; // YAML front matter, held verbatim and never round-tripped
 
 const turndownService = new TurndownService({
   headingStyle: 'atx',
   codeBlockStyle: 'fenced',
   bulletListMarker: '-',
 });
+
+// Tables, strikethrough and task lists have no rules in core Turndown — without
+// this plugin they are silently flattened into loose text on the way back to
+// Markdown.
+if (window.turndownPluginGfm) {
+  turndownService.use(window.turndownPluginGfm.gfm);
+}
+
+// The GFM plugin emits single-tilde strikethrough (~x~), which Obsidian and
+// strict GFM don't recognise. Force the two-tilde form.
+turndownService.addRule('strikethrough', {
+  filter: ['del', 's', 'strike'],
+  replacement: (content) => '~~' + content + '~~',
+});
+
+// Turndown escapes square brackets, which breaks Obsidian-style [[wiki links]].
+function unescapeWikiLinks(md) {
+  return md.replace(/\\\[\\\[/g, '[[').replace(/\\\]\\\]/g, ']]');
+}
+
+// Front matter is YAML, not Markdown — passing it through the renderer turns it
+// into a horizontal rule and a bogus heading. Keep it aside verbatim instead.
+function extractFrontMatter(md) {
+  const m = /^---\r?\n[\s\S]*?\r?\n---[ \t]*\r?\n?/.exec(md || '');
+  if (!m) return { frontMatter: '', body: md || '' };
+  return { frontMatter: m[0], body: (md || '').slice(m[0].length) };
+}
 
 function uid() {
   return 'tab-' + Math.random().toString(36).slice(2, 9);
@@ -47,6 +75,7 @@ function splitIntoTabs(md) {
       title: 'Untitled',
       content: preamble.join('\n').replace(/^\n+/, ''),
       mode: 'formatted',
+      dirty: false,
     });
   }
   for (const s of sections) {
@@ -55,6 +84,7 @@ function splitIntoTabs(md) {
       title: s.title || 'Untitled',
       content: s.lines.join('\n'),
       mode: 'formatted',
+      dirty: false,
     });
   }
   if (result.length === 0) {
@@ -63,6 +93,7 @@ function splitIntoTabs(md) {
       title: 'Untitled',
       content: md && md.trim() ? md : '# Untitled\n\nStart writing...\n',
       mode: 'formatted',
+      dirty: false,
     });
   }
   return result;
@@ -123,6 +154,7 @@ function renderEditor() {
     div.contentEditable = 'true';
     div.innerHTML = marked.parse(tab.content || '');
     div.addEventListener('input', () => {
+      tab.dirty = true;
       commitEditorToModel();
       renderTabBar();
     });
@@ -140,9 +172,13 @@ function commitEditorToModel() {
   if (!surface) return;
 
   if (tab.mode === 'text') {
+    // The textarea holds the Markdown source itself — nothing to convert.
     tab.content = surface.value;
-  } else {
-    tab.content = turndownService.turndown(surface.innerHTML);
+  } else if (tab.dirty) {
+    // Only convert back from HTML if this tab was actually edited in the
+    // formatted view. An untouched tab keeps its original source byte for
+    // byte, so open-then-save can never mangle anything.
+    tab.content = unescapeWikiLinks(turndownService.turndown(surface.innerHTML));
   }
   updateTabTitleFromContent(tab);
 }
@@ -163,24 +199,33 @@ function toggleMode() {
 // --- File operations -----------------------------------------------------
 
 function newDocument() {
+  frontMatter = '';
   tabs = [
     {
       id: uid(),
       title: 'Untitled',
       content: '# Untitled\n\nStart writing...\n',
       mode: 'formatted',
+      dirty: false,
     },
   ];
   activeTabId = tabs[0].id;
   currentFileName = 'untitled.md';
+  currentFileHandle = null;
   render();
+}
+
+function loadMarkdown(text) {
+  const extracted = extractFrontMatter(text);
+  frontMatter = extracted.frontMatter;
+  tabs = splitIntoTabs(extracted.body);
+  activeTabId = tabs[0].id;
 }
 
 function openFile(file) {
   const reader = new FileReader();
   reader.onload = (e) => {
-    tabs = splitIntoTabs(e.target.result);
-    activeTabId = tabs[0].id;
+    loadMarkdown(e.target.result);
     currentFileName = file.name;
     currentFileHandle = null; // plain <input> gives a File, not a writable handle
     render();
@@ -190,8 +235,7 @@ function openFile(file) {
 
 async function openFileHandle(handle) {
   const file = await handle.getFile();
-  tabs = splitIntoTabs(await file.text());
-  activeTabId = tabs[0].id;
+  loadMarkdown(await file.text());
   currentFileName = file.name;
   currentFileHandle = handle;
   render();
@@ -215,7 +259,8 @@ async function pickAndOpenFile() {
 
 async function saveFile() {
   commitEditorToModel();
-  const combined = tabs.map((t) => t.content.replace(/\n+$/, '')).join('\n\n') + '\n';
+  const body = tabs.map((t) => t.content.replace(/\n+$/, '')).join('\n\n') + '\n';
+  const combined = frontMatter ? frontMatter.replace(/\s*$/, '\n') + '\n' + body : body;
 
   // If we have a writable handle (opened via the file picker or launched
   // directly from a .md file), save back to that same file in place.
@@ -252,6 +297,7 @@ document.getElementById('toolbar').addEventListener('click', (e) => {
   const surface = document.querySelector('.formatted-editor');
   if (!surface) return;
   surface.focus();
+  tab.dirty = true;
 
   if (btn.dataset.cmd) {
     if (btn.dataset.cmd === 'insertLink') {

@@ -2,7 +2,7 @@
 // "installable" as a PWA, which is what makes file-handler registration
 // (opening .md files directly into this app) available at all.
 
-const CACHE_NAME = 'md-tab-editor-v1';
+const CACHE_NAME = 'md-tab-editor-v2';
 const ASSETS = ['./', './index.html', './styles.css', './app.js', './manifest.json'];
 
 self.addEventListener('install', (event) => {

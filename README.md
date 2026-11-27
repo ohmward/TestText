@@ -5,6 +5,7 @@ becomes its own tab. Any tab can be switched between a raw-text view and a
 formatted view, edited in either, and the whole document saved back down as
 a single `.md` file.
 
+
 ## Use it
 
 Open `index.html` in a browser (Chrome recommended). No build step, no
